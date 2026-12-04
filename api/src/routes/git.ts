@@ -33,7 +33,7 @@ import { resolveAuthenticatedOneShotAgentType } from '../classes/agentAuthStatus
 import { parseGitLog } from '../classes/gitLog';
 import { markCiWatchPushed } from '../classes/ciWatcher';
 import { AGENT_ROUTE_RATE_LIMIT } from '../classes/rateLimits';
-import { ensureSafeGitArg, gitHttpError, runGit } from '../classes/runGit';
+import { ensureSafeGitArg, GitCommandError, gitHttpError, runGit } from '../classes/runGit';
 import {
   ensureBranchName,
   fileDiff,
@@ -54,6 +54,45 @@ const COMMIT_MESSAGE_DIFF_MAX_CHARS = 60_000;
 const COMMIT_MESSAGE_FILE_DIFF_MAX_CHARS = 12_000;
 /** fetch / pull / push talk to the remote and may be slow. */
 const GIT_NETWORK_TIMEOUT_MS = 120_000;
+/** A push the remote refused because it holds commits the local branch lacks. */
+const PUSH_BEHIND_RE = /fetch first|non-fast-forward/i;
+const REBASE_CONFLICT_RE = /CONFLICT|could not apply|Resolve all conflicts/i;
+
+/**
+ * Rebases the local commits onto the remote branch (uncommitted changes are stashed and
+ * restored). On a conflict the rebase is aborted, so the repo is left as it was, and a 409
+ * names the conflicting files. Returns git's output.
+ */
+async function rebaseOntoRemote(
+  cwd: string,
+  pullTarget: string[],
+  env: Record<string, string>
+): Promise<string> {
+  try {
+    const { stdout, stderr } = await runGit(['pull', '--rebase', '--autostash', ...pullTarget], {
+      cwd,
+      env,
+      timeoutMs: GIT_NETWORK_TIMEOUT_MS
+    });
+    return (stdout + '\n' + stderr).trim();
+  } catch (err) {
+    // A no-op unless the pull stopped mid-rebase; aborting also restores the autostash.
+    await runGit(['rebase', '--abort'], { cwd }).catch(() => {});
+    if (!(err instanceof GitCommandError)) throw err;
+    const detail = `${err.stdout}\n${err.stderr}`;
+    if (!REBASE_CONFLICT_RE.test(detail)) throw err;
+    const conflicts = detail
+      .split('\n')
+      .filter((line) => line.startsWith('CONFLICT'))
+      .join('\n');
+    throw new ConflictError(
+      'Push rejected: the remote has new commits that conflict with yours. ' +
+        'The rebase was aborted and nothing changed; rebase manually, then push again.' +
+        (conflicts ? `\n${conflicts}` : ''),
+      { cause: err }
+    );
+  }
+}
 
 export async function gitRoutes(fastify: FastifyInstance): Promise<void> {
   const fastifyInstance = fastify.withTypeProvider<TypeBoxTypeProvider>();
@@ -547,15 +586,29 @@ export async function gitRoutes(fastify: FastifyInstance): Promise<void> {
         if (detached) throw new ConflictError('Cannot push in detached HEAD state');
 
         const pushArgs = ['push'];
+        // Without an upstream, `git pull` has to be told what to rebase onto.
+        const pullTarget: string[] = [];
         if (!upstreamBranch) {
           const remote = await resolvePushRemote(context.cwd);
           ensureSafeGitArg(remote, 'remote');
           await ensureBranchName(context.cwd, currentBranch);
           pushArgs.push('-u', remote, currentBranch);
+          pullTarget.push(remote, currentBranch);
         }
 
-        const { stdout, stderr } = await runGit(pushArgs, { cwd: context.cwd, timeoutMs: GIT_NETWORK_TIMEOUT_MS });
-        const output = (stdout + '\n' + stderr).trim();
+        const pushOpts = { cwd: context.cwd, timeoutMs: GIT_NETWORK_TIMEOUT_MS };
+        let rebaseOutput = '';
+        let pushed: { stdout: string; stderr: string };
+        try {
+          pushed = await runGit(pushArgs, pushOpts);
+        } catch (err) {
+          const bBehind = err instanceof GitCommandError && PUSH_BEHIND_RE.test(`${err.stderr}\n${err.stdout}`);
+          if (!bBehind) throw err;
+          // The remote moved since the last fetch: rebase onto it and retry once.
+          rebaseOutput = await rebaseOntoRemote(context.cwd, pullTarget, gitIdentityEnv(context.workspace));
+          pushed = await runGit(pushArgs, pushOpts);
+        }
+        const output = [rebaseOutput, pushed.stdout, pushed.stderr].join('\n').trim();
         if (!/Everything up-to-date/i.test(output)) markCiWatchPushed(request.params.workspaceId, context.repo);
         return { output };
       } catch (err) {
