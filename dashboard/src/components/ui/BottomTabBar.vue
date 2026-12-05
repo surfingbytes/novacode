@@ -15,6 +15,8 @@ const emit = defineEmits<{
 
 // -------------------------------------------------- Computed --------------------------------------------------
 const visibleTabs = computed(() => props.tabs.filter((tab) => tab.bVisible !== false));
+// mobile: tabs share the width equally; shrink the label when many tabs compete for it
+const bCrowded = computed(() => visibleTabs.value.length >= 5);
 
 // -------------------------------------------------- Methods --------------------------------------------------
 function selectTab(id: string): void {
@@ -36,12 +38,13 @@ function selectTab(id: string): void {
         type="button"
         role="tab"
         :aria-selected="modelValue === tab.id"
-        class="flex-1 md:flex-none px-4 py-3 text-sm md:px-4 md:py-2 md:text-sm font-medium transition-colors border-t-2 md:border-t-0 md:rounded-full"
-        :class="
+        class="flex-1 basis-0 min-w-0 truncate px-1 py-3 md:flex-none md:basis-auto md:min-w-fit md:px-4 md:py-2 md:text-sm font-medium transition-colors border-t-2 md:border-t-0 md:rounded-full"
+        :class="[
+          bCrowded ? 'text-xs' : 'text-sm',
           modelValue === tab.id
             ? 'text-text-primary border-primary md:bg-fg/[0.09]'
-            : 'text-text-muted hover:text-text-primary border-transparent'
-        "
+            : 'text-text-muted hover:text-text-primary border-transparent',
+        ]"
         @click="selectTab(tab.id)"
       >
         {{ tab.label }}
