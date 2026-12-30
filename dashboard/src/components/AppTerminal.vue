@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // node_modules
-import { ref, onMounted, onUnmounted, watch } from 'vue';
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebLinksAddon } from '@xterm/addon-web-links';
@@ -12,13 +12,23 @@ import { buildWsUrl } from '@/classes/api';
 import { createManagedSocket, type ManagedSocket } from '@/lib/wsClient';
 import { useToastStore } from '@/stores/toasts';
 
+// utils
+import { applyCtrlModifier, TERMINAL_KEYS, terminalKeySequence, type TerminalKeyId } from '@/utils/terminalKeys';
+
 // types
 import type { WsServerMessage, WsClientMessage } from '@/@types/index';
 
 // -------------------------------------------------- Props --------------------------------------------------
 const props = withDefaults(
-  defineProps<{ sessionId?: string; wsUrl?: string; readOnly?: boolean; scanUrls?: boolean }>(),
-  { readOnly: false, scanUrls: false }
+  defineProps<{
+    sessionId?: string;
+    wsUrl?: string;
+    readOnly?: boolean;
+    scanUrls?: boolean;
+    /** Show the on-screen key bar (Ctrl+C, Esc, …) on touch devices. */
+    keyBar?: boolean;
+  }>(),
+  { readOnly: false, scanUrls: false, keyBar: false }
 );
 
 const emit = defineEmits<{
@@ -38,6 +48,9 @@ const containerEl = ref<HTMLElement | undefined>(undefined);
 const bIsAtBottom = ref<boolean>(true);
 const bShowCopyButton = ref<boolean>(false);
 const bCopied = ref<boolean>(false);
+const bCoarsePointer = ref<boolean>(false);
+/** Sticky Ctrl from the key bar: the next typed character is sent as Ctrl+<char>. */
+const bCtrlArmed = ref<boolean>(false);
 
 let term: Terminal | null = null;
 let fitAddon: FitAddon | null = null;
@@ -59,7 +72,7 @@ const emittedUrls = new Set<string>();
 
 
 // -------------------------------------------------- Computed --------------------------------------------------
-// (none)
+const bShowKeyBar = computed(() => props.keyBar && !props.readOnly && bCoarsePointer.value);
 
 // -------------------------------------------------- Methods --------------------------------------------------
 const scrollToBottom = (): void => {
@@ -322,6 +335,47 @@ const sendInput = (data: string): void => {
   sendWs({ type: 'input', data });
 };
 
+/** Typed / pasted input from xterm; consumes a sticky Ctrl from the key bar. */
+const onTerminalData = (data: string): void => {
+  if (bCtrlArmed.value) {
+    bCtrlArmed.value = false;
+    sendInput(applyCtrlModifier(data));
+    return;
+  }
+  sendInput(data);
+};
+
+// -------------------------------------------------- Key bar (touch devices) --------------------------------------------------
+
+const pressTerminalKey = (id: TerminalKeyId): void => {
+  bCtrlArmed.value = false;
+  sendInput(terminalKeySequence(id, term?.modes.applicationCursorKeysMode ?? false));
+};
+
+const toggleCtrl = (): void => {
+  bCtrlArmed.value = !bCtrlArmed.value;
+  if (bCtrlArmed.value) {
+    // The next character comes from the soft keyboard.
+    term?.focus();
+  }
+};
+
+const pasteFromClipboard = async (): Promise<void> => {
+  bCtrlArmed.value = false;
+  let text = '';
+  try {
+    text = await navigator.clipboard.readText();
+  } catch {
+    // Insecure context (http on LAN) or permission denied
+    useToastStore().error('Clipboard is not available');
+    return;
+  }
+  if (text) {
+    // term.paste honours bracketed paste mode and feeds onData
+    term?.paste(text);
+  }
+};
+
 defineExpose({ sendInput, scrollToBottom, isAtBottom: bIsAtBottom });
 
 // -------------------------------------------------- Terminal theme (follows app theme tokens) --------------------------------------------------
@@ -395,7 +449,8 @@ onMounted((): void => {
   });
 
   // Touch scrolling workaround + copy affordance for coarse-pointer devices
-  bShowCopyButton.value = window.matchMedia('(pointer: coarse)').matches;
+  bCoarsePointer.value = window.matchMedia('(pointer: coarse)').matches;
+  bShowCopyButton.value = bCoarsePointer.value;
   containerEl.value.addEventListener('touchstart', onTouchStart, { passive: true });
   containerEl.value.addEventListener('touchmove', onTouchMove, { passive: false });
   containerEl.value.addEventListener('touchend', onTouchEnd, { passive: true });
@@ -405,9 +460,7 @@ onMounted((): void => {
     inputDisposable?.dispose();
     inputDisposable = null;
     if (!props.readOnly && term) {
-      inputDisposable = term.onData((data: string) => {
-        sendWs({ type: 'input', data });
-      });
+      inputDisposable = term.onData(onTerminalData);
     }
   };
   attachInput();
@@ -446,10 +499,9 @@ watch(
     }
     inputDisposable?.dispose();
     inputDisposable = null;
+    bCtrlArmed.value = false;
     if (!props.readOnly) {
-      inputDisposable = term.onData((data: string) => {
-        sendWs({ type: 'input', data });
-      });
+      inputDisposable = term.onData(onTerminalData);
     }
   }
 );
@@ -474,24 +526,101 @@ onUnmounted((): void => {
 
 <template>
   <div class="app-terminal-wrap">
-    <div ref="containerEl" class="app-terminal" :class="{ 'is-read-only': readOnly }"></div>
-    <button
-      v-if="bShowCopyButton"
-      type="button"
-      class="terminal-copy-button"
-      @click="copyTerminalText"
-    >
-      {{ bCopied ? 'Copied!' : 'Copy' }}
-    </button>
+    <!-- mousedown.prevent keeps focus (and the soft keyboard) where it was -->
+    <div v-if="bShowKeyBar" class="terminal-key-bar" role="toolbar" aria-label="Terminal keys" @mousedown.prevent>
+      <button
+        v-for="key in TERMINAL_KEYS"
+        :key="key.id"
+        type="button"
+        tabindex="-1"
+        class="terminal-key"
+        :title="key.title"
+        :aria-label="key.title"
+        @click="pressTerminalKey(key.id)"
+      >
+        {{ key.label }}
+      </button>
+      <button
+        type="button"
+        tabindex="-1"
+        class="terminal-key"
+        :class="{ 'is-armed': bCtrlArmed }"
+        title="Ctrl + next key"
+        aria-label="Ctrl + next key"
+        :aria-pressed="bCtrlArmed"
+        @click="toggleCtrl"
+      >
+        Ctrl
+      </button>
+      <button
+        type="button"
+        tabindex="-1"
+        class="terminal-key"
+        title="Paste from clipboard"
+        aria-label="Paste from clipboard"
+        @click="pasteFromClipboard"
+      >
+        Paste
+      </button>
+    </div>
+    <div class="app-terminal-body">
+      <div ref="containerEl" class="app-terminal" :class="{ 'is-read-only': readOnly }"></div>
+      <button
+        v-if="bShowCopyButton"
+        type="button"
+        class="terminal-copy-button"
+        @click="copyTerminalText"
+      >
+        {{ bCopied ? 'Copied!' : 'Copy' }}
+      </button>
+    </div>
   </div>
 </template>
 
 <style>
 .app-terminal-wrap {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
   min-height: 0;
+}
+
+.app-terminal-body {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+.terminal-key-bar {
+  display: flex;
+  flex-shrink: 0;
+  gap: 6px;
+  padding-bottom: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.terminal-key {
+  flex-shrink: 0;
+  min-width: 40px;
+  padding: 7px 10px;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--fg-muted, #a6a098);
+  background: var(--bg-hover, #23201d);
+  border: 1px solid rgb(245 241 234 / 0.12);
+  border-radius: 6px;
+}
+
+.terminal-key:active {
+  color: var(--fg, #f5f1ea);
+}
+
+.terminal-key.is-armed {
+  color: var(--fg, #f5f1ea);
+  border-color: var(--accent, #8b85ff);
 }
 
 .terminal-copy-button {

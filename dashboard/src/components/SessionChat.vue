@@ -883,7 +883,7 @@ onUnmounted(() => {
 
       <!-- Terminal -->
       <div v-if="activeTab === 'terminal'" class="flex-1 min-h-0 p-2 md:p-4">
-        <AppTerminal :ws-url="sessionTerminalWsUrl" />
+        <AppTerminal :ws-url="sessionTerminalWsUrl" key-bar />
       </div>
 
       <!-- Files -->
