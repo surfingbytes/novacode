@@ -127,4 +127,25 @@ describe('useChatScroll', () => {
     await settle();
     expect(h.el.scrollTop).toBe(1000);
   });
+
+  it('follows content that grows after opening another chat while scrolled up', async () => {
+    const source = makeSource();
+    const h = mountHarness(source);
+    wrapper = h.wrapper;
+    userScrollTo(h.el, BOTTOM);
+    await settle();
+
+    // Scrolled up in the previous chat, then another session opens in the same list.
+    userScrollTo(h.el, 1000);
+    h.api.forceInitialScrollToBottom();
+    await settle();
+    expect(h.el.scrollTop).toBe(BOTTOM);
+
+    // Fresh history lands after the jump and leaves the viewport mid-chat.
+    h.el.scrollTop = 2000;
+    source.displayMessages.push({});
+    await nextTick();
+    await settle();
+    expect(h.el.scrollTop).toBe(BOTTOM);
+  });
 });

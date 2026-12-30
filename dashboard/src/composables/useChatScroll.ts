@@ -111,6 +111,11 @@ export function useChatScroll(options: UseChatScrollOptions) {
   }
 
   async function scrollToBottom(smooth = false): Promise<void> {
+    // An explicit jump (session open, scroll-to-bottom button) re-pins. The list is
+    // reused across sessions, so a pin dropped by scrolling up in the previous chat
+    // would otherwise survive: content that grows after the jump (fresh history
+    // replacing the cached snapshot, markdown, images) left the view mid-chat.
+    bPinnedToBottom.value = true;
     beginIgnoreScrollEvents();
     await waitForLayout();
     applyScrollToBottom(smooth);
