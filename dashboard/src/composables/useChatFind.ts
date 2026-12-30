@@ -28,6 +28,8 @@ export interface UseChatFindOptions {
   containerEl: Ref<HTMLElement | null>;
   /** Focus and select the find input */
   focusInput: () => void;
+  /** Called right before a match is scrolled into view */
+  onBeforeScroll?: () => void;
 }
 
 // -------------------------------------------------- Constants --------------------------------------------------
@@ -98,6 +100,7 @@ export function useChatFind(options: UseChatFindOptions) {
     void nextTick(() => {
       const el = options.containerEl.value?.querySelector(`[data-find-key="${cssEscape(key)}"]`);
       if (el && typeof el.scrollIntoView === 'function') {
+        options.onBeforeScroll?.();
         el.scrollIntoView({ block: 'center' });
       }
     });

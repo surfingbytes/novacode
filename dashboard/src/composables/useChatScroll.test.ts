@@ -53,6 +53,8 @@ function mountHarness(source: ReturnType<typeof makeSource>) {
 }
 
 function userScrollTo(el: HTMLElement, top: number): void {
+  // Input inside the list (here: a key) is what marks a scroll as the user's.
+  el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift' }));
   el.scrollTop = top;
   el.dispatchEvent(new Event('scroll'));
 }
@@ -126,6 +128,27 @@ describe('useChatScroll', () => {
     await nextTick();
     await settle();
     expect(h.el.scrollTop).toBe(1000);
+  });
+
+  it('stays pinned when layout, not the user, moves the list up a little', async () => {
+    const source = makeSource();
+    const h = mountHarness(source);
+    wrapper = h.wrapper;
+    userScrollTo(h.el, BOTTOM);
+    await settle();
+
+    // Long after the last input, the composer re-measures: the list is briefly
+    // taller and scrollTop is clamped.
+    vi.advanceTimersByTime(5000);
+    h.el.scrollTop = BOTTOM - 12;
+    h.el.dispatchEvent(new Event('scroll'));
+    expect(h.api.bShowScrollToBottom.value).toBe(false);
+
+    // Fresh history replaces the cached snapshot: the view must follow it down.
+    source.displayMessages.push({});
+    await nextTick();
+    await settle();
+    expect(h.el.scrollTop).toBe(BOTTOM);
   });
 
   it('follows content that grows after opening another chat while scrolled up', async () => {

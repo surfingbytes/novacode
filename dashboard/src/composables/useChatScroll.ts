@@ -35,6 +35,13 @@ export interface UseChatScrollOptions {
   onLoadOlder: () => void;
 }
 
+/** How long after input inside the list an upward move still counts as the user's. */
+const USER_INTENT_MS = 1000;
+/** Same, for scrolling that continues on its own (touch momentum, middle-click autoscroll). */
+const MOMENTUM_INTENT_MS = 10_000;
+/** Upward moves up to this size with no input behind them are layout clamps. */
+const LAYOUT_CLAMP_MAX_PX = 400;
+
 export function useChatScroll(options: UseChatScrollOptions) {
   const props = options.source;
 
@@ -56,6 +63,8 @@ export function useChatScroll(options: UseChatScrollOptions) {
   let touchStartY: number | null = null;
   /** Previous scrollTop, to tell upward (user) moves from downward follow-scrolls. */
   let lastScrollTop = 0;
+  /** Until when an upward move counts as the user's (set by input inside the list). */
+  let userIntentUntil = 0;
 
   // -------------------------------------------------- Scroll management --------------------------------------------------
 
@@ -78,6 +87,24 @@ export function useChatScroll(options: UseChatScrollOptions) {
 
   function shouldIgnoreScrollEvent(): boolean {
     return bIgnoreScrollEvents || performance.now() < ignoreScrollUntil;
+  }
+
+  function noteUserIntent(durationMs = USER_INTENT_MS): void {
+    userIntentUntil = Math.max(userIntentUntil, performance.now() + durationMs);
+  }
+
+  /**
+   * Was an upward move of `distance` px the user's? Layout moves scrollTop up too:
+   * when the list itself gets taller for a moment (composer re-measuring its
+   * textarea, on-screen keyboard closing) the browser clamps scrollTop, and once
+   * the list is back to its size that looks exactly like a small scroll up. With
+   * no input behind it, only a jump too big for a clamp counts (native find-in-page).
+   */
+  function isUserScrollUp(el: HTMLElement, distance: number): boolean {
+    if (bPointerScrolling || performance.now() < userIntentUntil) {
+      return true;
+    }
+    return distance > Math.max(LAYOUT_CLAMP_MAX_PX, el.clientHeight);
   }
 
   /** Wait for layout/paint so scrollHeight and the thinking block height are final. */
@@ -137,14 +164,18 @@ export function useChatScroll(options: UseChatScrollOptions) {
   function onMessagesScroll(): void {
     const el = messagesEl.value;
     const scrollTop = el?.scrollTop ?? 0;
-    const bMovedUp = scrollTop < lastScrollTop - 1;
+    const movedUpBy = lastScrollTop - scrollTop;
+    const bMovedUp = movedUpBy > 1;
     lastScrollTop = scrollTop;
-    // An upward move away from the bottom is always the user (or find-in-chat):
-    // follow-scrolls only go down, and growing content does not move scrollTop
+    // An upward move away from the bottom is the user's when input stands behind
+    // it: follow-scrolls only go down, and growing content does not move scrollTop
     // (overflow-anchor: none). Never drop it inside an ignore window.
-    if (bMovedUp && el && el.scrollHeight - scrollTop - el.clientHeight > 2) {
+    if (bMovedUp && el && el.scrollHeight - scrollTop - el.clientHeight > 2 && isUserScrollUp(el, movedUpBy)) {
       bPinnedToBottom.value = false;
       bShowScrollToBottom.value = true;
+    } else if (bMovedUp && bPinnedToBottom.value) {
+      // Layout clamp while pinned: stay pinned; the resize observer re-follows.
+      return;
     } else if (bPointerScrolling || !shouldIgnoreScrollEvent()) {
       // Re-pin only while moving down. Smooth wheel / touch scrolling starts with
       // tiny steps that stay inside the 80px threshold; re-pinning on those snapped
@@ -179,6 +210,7 @@ export function useChatScroll(options: UseChatScrollOptions) {
   }
 
   function onWheel(event: WheelEvent): void {
+    noteUserIntent();
     if (event.deltaY < 0) {
       unpinFromUser();
     }
@@ -186,9 +218,11 @@ export function useChatScroll(options: UseChatScrollOptions) {
 
   function onTouchStart(event: TouchEvent): void {
     touchStartY = event.touches[0]?.clientY ?? null;
+    noteUserIntent();
   }
 
   function onTouchMove(event: TouchEvent): void {
+    noteUserIntent();
     const y = event.touches[0]?.clientY;
     if (touchStartY === null || y === undefined) return;
     // Finger moving down drags the content down = scrolling up.
@@ -199,21 +233,29 @@ export function useChatScroll(options: UseChatScrollOptions) {
   }
 
   function onTouchEnd(): void {
+    // Momentum keeps scrolling after the finger lifts.
+    noteUserIntent(MOMENTUM_INTENT_MS);
     touchStartY = null;
   }
 
   function onKeyDown(event: KeyboardEvent): void {
+    noteUserIntent();
     if (event.key === 'ArrowUp' || event.key === 'PageUp' || event.key === 'Home') {
       unpinFromUser();
     }
   }
 
   function onPointerDown(event: PointerEvent): void {
+    // Middle-click autoscroll keeps going without further events.
+    noteUserIntent(event.button === 1 ? MOMENTUM_INTENT_MS : USER_INTENT_MS);
     if (event.pointerType !== 'mouse' || event.button !== 0) return;
     bPointerScrolling = true;
   }
 
   function onPointerUp(): void {
+    if (bPointerScrolling) {
+      noteUserIntent();
+    }
     bPointerScrolling = false;
   }
 
@@ -241,6 +283,11 @@ export function useChatScroll(options: UseChatScrollOptions) {
     }
     window.removeEventListener('pointerup', onPointerUp);
     window.removeEventListener('pointercancel', onPointerUp);
+  }
+
+  /** Stop following the bottom ahead of a deliberate programmatic scroll (find-in-chat). */
+  function releasePin(): void {
+    unpinFromUser();
   }
 
   /** Keep scroll position stable when older messages are prepended. */
@@ -320,6 +367,11 @@ export function useChatScroll(options: UseChatScrollOptions) {
         followPinnedToBottom();
       });
       contentResizeObserver.observe(messagesContentEl.value);
+      // The list's own height changes too (composer, keyboard): that moves the
+      // bottom without resizing the content.
+      if (messagesEl.value) {
+        contentResizeObserver.observe(messagesEl.value);
+      }
     }
   });
 
@@ -337,6 +389,7 @@ export function useChatScroll(options: UseChatScrollOptions) {
     onMessagesScroll,
     scrollToBottom,
     notifyHistoryPage,
-    forceInitialScrollToBottom
+    forceInitialScrollToBottom,
+    releasePin
   };
 }

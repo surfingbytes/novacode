@@ -118,7 +118,8 @@ const {
   onMessagesScroll,
   scrollToBottom,
   notifyHistoryPage,
-  forceInitialScrollToBottom
+  forceInitialScrollToBottom,
+  releasePin
 } = useChatScroll({ source: props, onLoadOlder: () => emit('loadOlder') });
 
 const findBarRef = ref<InstanceType<typeof ChatFindBar>>();
@@ -135,7 +136,8 @@ const {
 } = useChatFind({
   source: props,
   containerEl: messagesEl,
-  focusInput: () => findBarRef.value?.focusInput()
+  focusInput: () => findBarRef.value?.focusInput(),
+  onBeforeScroll: releasePin
 });
 
 const {
