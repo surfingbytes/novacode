@@ -100,6 +100,7 @@ describe('getAgentAdapter', () => {
         },
         "cursor-agent": {
           "args": [
+            "--trust",
             "acp",
           ],
           "command": "cursor-agent",
@@ -125,7 +126,7 @@ describe('subprocess adapter quirks', () => {
     const [spec, , , , onAskQuestion] = mocks.runAcpSubprocessPrompt.mock.calls[0]!;
     expect(spec).toMatchObject({
       command: 'cursor-agent',
-      args: ['--model', 'gpt-5', 'acp'],
+      args: ['--model', 'gpt-5', '--trust', 'acp'],
       cursorExtensions: true,
       skipModelConfigOption: true,
       logTag: 'cursorAcp'

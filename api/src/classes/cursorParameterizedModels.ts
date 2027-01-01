@@ -230,7 +230,7 @@ async function withAcpSession<T>(
     request: (method: string, params?: unknown) => Promise<unknown>;
   }) => Promise<T>
 ): Promise<T> {
-  const proc: ChildProcess = spawn(config.cursorCommand, ['acp'], {
+  const proc: ChildProcess = spawn(config.cursorCommand, ['--trust', 'acp'], {
     cwd: config.configDir,
     stdio: ['pipe', 'pipe', 'pipe'],
     env: childEnv(),

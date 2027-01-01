@@ -24,9 +24,11 @@ class CursorAdapter extends AcpSubprocessAdapter {
     // `cursor-agent --model <id> acp` — pin the model at startup (the reliable path, since Cursor
     // ignores runtime config-option model changes). `auto` is a real model id (its own router that
     // identifies as "auto"), so it must be passed explicitly too — only omit when nothing is selected.
+    // `--trust`: newer cursor-agent refuses ACP sessions in a workspace nobody trusted interactively
+    // ("Workspace Trust Required"). Not `--force`/`--yolo` — those would bypass command approvals.
     const model = params.model?.trim();
     return {
-      args: model ? ['--model', model, 'acp'] : ['acp'],
+      args: model ? ['--model', model, '--trust', 'acp'] : ['--trust', 'acp'],
       cursorExtensions: true,
       skipModelConfigOption: true,
       subagentTranscriptsDir: cursorSubagentTranscriptsDir(params.cwd),
@@ -63,10 +65,10 @@ class CursorAdapter extends AcpSubprocessAdapter {
   }
 }
 
-/** `cursor-agent acp`; models from `cursor-agent models`. */
+/** `cursor-agent --trust acp`; models from `cursor-agent models`. */
 export const cursorAdapter = new CursorAdapter({
   type: 'cursor-agent',
   logTag: 'cursorAcp',
   command: () => config.cursorCommand,
-  args: ['acp'],
+  args: ['--trust', 'acp'],
 });
