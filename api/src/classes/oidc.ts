@@ -3,7 +3,7 @@ import {
   createHash,
   createPublicKey,
   randomBytes,
-  type JsonWebKey as CryptoJsonWebKey,
+  type webcrypto,
   type KeyObject
 } from 'node:crypto';
 import jwt from 'jsonwebtoken';
@@ -399,7 +399,7 @@ function signingKeyForHeader(
   if (!jwk) {
     throw new Error('No matching JWKS key for id_token');
   }
-  return createPublicKey({ key: jwk as unknown as CryptoJsonWebKey, format: 'jwk' });
+  return createPublicKey({ key: jwk as unknown as webcrypto.JsonWebKey, format: 'jwk' });
 }
 
 function audienceMatches(aud: unknown, clientId: string): boolean {

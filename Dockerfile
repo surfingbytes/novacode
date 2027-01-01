@@ -4,7 +4,7 @@
 # --ignore-scripts skips the root postinstall (it needs source + Prisma schema).
 # node-pty's install script is rebuilt explicitly so its native binary is present.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM node:24-trixie AS deps
+FROM node:26-trixie AS deps
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -22,7 +22,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # /app/shared. typescript is an optional peer of prisma that npm keeps despite
 # --omit=dev (devOptional), so it is removed explicitly.
 # ─────────────────────────────────────────────────────────────────────────────
-FROM node:24-trixie AS prod-deps
+FROM node:26-trixie AS prod-deps
 
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -65,7 +65,7 @@ RUN --mount=type=cache,target=/root/.cache/prisma \
 # ─────────────────────────────────────────────────────────────────────────────
 # Stage 5: Runtime image
 # ─────────────────────────────────────────────────────────────────────────────
-FROM node:24-trixie
+FROM node:26-trixie
 
 # Keep build tools at runtime — node-pty's native addon needs them for the
 # platform-specific binary. Also install git, gosu (for entrypoint chown+drop),
@@ -76,7 +76,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Install GitHub CLI from the pinned release .deb (the apt repo only keeps the
 # newest version, so pinning there breaks on every gh release)
-ARG GH_VERSION=2.103.3
+ARG GH_VERSION=2.108.0
 RUN arch="$(dpkg --print-architecture)" \
     && curl -fsSL -o /tmp/gh.deb \
        "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.deb" \
@@ -84,7 +84,7 @@ RUN arch="$(dpkg --print-architecture)" \
     && rm -f /tmp/gh.deb
 
 # Install Claude Code CLI globally so "Login to Claude" works in the app
-ARG CLAUDE_CODE_VERSION=2.1.285
+ARG CLAUDE_CODE_VERSION=2.1.358
 RUN npm install -g "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}"
 
 # Ensure user-local and global bin dirs are on PATH before any CLI installs
@@ -95,23 +95,23 @@ RUN curl https://cursor.com/install -fsS | bash
 
 # Install Mistral Vibe CLI via uv. Official install.sh builds from source (needs
 # cargo); --python 3.12 --no-build uses the published manylinux wheel instead.
-ARG MISTRAL_VIBE_VERSION=2.26.0
-RUN curl -LsSf https://astral.sh/uv/0.11.26/install.sh | sh \
+ARG MISTRAL_VIBE_VERSION=3.2.10
+RUN curl -LsSf https://astral.sh/uv/0.14.0/install.sh | sh \
     && uv tool install "mistral-vibe==${MISTRAL_VIBE_VERSION}" --python 3.12 --no-build
 
 # Install OpenCode CLI
-ARG OPENCODE_VERSION=1.18.33
+ARG OPENCODE_VERSION=2.7.0
 RUN curl -fsSL https://opencode.ai/install | bash -s -- --version "${OPENCODE_VERSION}"
 
 # Install Codex + Codex ACP adapter
-ARG CODEX_VERSION=0.159.2
-ARG CODEX_ACP_VERSION=2.0.1
+ARG CODEX_VERSION=0.180.0
+ARG CODEX_ACP_VERSION=2.18.0
 RUN npm install -g "@openai/codex@${CODEX_VERSION}" "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}"
 
 # Install Playwright core plus Chromium's system libraries so agents can launch
 # a local headless browser. Browsers are not baked in: each project's Playwright
 # version downloads its matching build into ~/.cache/ms-playwright.
-ARG PLAYWRIGHT_CORE_VERSION=1.63.0
+ARG PLAYWRIGHT_CORE_VERSION=1.66.1
 RUN npm install -g "playwright-core@${PLAYWRIGHT_CORE_VERSION}" \
     && playwright-core install-deps chromium \
     && rm -rf /var/lib/apt/lists/*

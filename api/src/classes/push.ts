@@ -1,5 +1,5 @@
 // node_modules
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 

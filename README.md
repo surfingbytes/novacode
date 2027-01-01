@@ -7,7 +7,7 @@
 Run [Cursor Agent](https://cursor.com), [Claude Code](https://claude.ai/code), [Mistral Vibe](https://mistral.ai), [OpenCode](https://opencode.ai), and [Codex](https://openai.com/codex) against your own repos through a clean web UI — no cloud, no lock-in.
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Node.js](https://img.shields.io/badge/Node.js-24-green)](https://nodejs.org)
+[![Node.js](https://img.shields.io/badge/Node.js-26-green)](https://nodejs.org)
 [![Vue 3](https://img.shields.io/badge/Vue-3-42b883)](https://vuejs.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-17-336791)](https://postgresql.org)
 
