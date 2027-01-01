@@ -16,12 +16,14 @@ Shipped work has been removed from this list. Items below are still open.
 
 ## UI
 
-- Pagination or virtualized lists for workspaces with hundreds of sessions.
-- Accessibility: remaining `aria-label`s, `prefers-reduced-motion` (modal focus trap is already in BaseModal).
+- Accessibility: audit the remaining icon-only controls for `aria-label`s (modal focus trap and `prefers-reduced-motion` are already in place).
 - Custom theme colors.
+
+## Code health
+
+- Split the remaining large dashboard components (800+ lines): `NavSidebar`, `SessionChat`, `GitView`, `SessionListView`, `AutomationsView`, `SettingsIntegrationsPanel`, `WorkspaceSidebar`.
 
 ## Testing and docs
 
-- Playwright smoke: setup → workspace → session.
-- Broader API route tests (auth, session create, orchestrator run).
-- OpenAPI spec generated from Fastify TypeBox schemas.
+- API route tests for the routes that have none yet: `chat`, `forge`, `globalRules`, `novaMcp`, `push`, `roleTemplates`, `search`, `workspaceRules`.
+- Playwright: extend the smoke test beyond setup → workspace → session (orchestrator run, git view, settings).

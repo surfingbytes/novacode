@@ -74,10 +74,6 @@ test('first-run setup, create workspace and session', async ({ page }) => {
 
   await expect(page).toHaveURL(/\/workspace\/[^/]+\/session\/[^/]+$/);
   sessionPath = new URL(page.url()).pathname;
-  // The sessions socket opened before sign-in is kept after setup and gets no session-upsert
-  // events, so the sidebar only lists the new session after a reload.
-  // TODO: drop the reload once the store reconnects the socket on sign-in.
-  await page.reload();
   await expect(page.getByTestId('workspace-sidebar-sessions').getByText(SESSION_NAME)).toBeVisible();
 });
 

@@ -36,11 +36,16 @@ export const useAuthStore = defineStore('auth', () => {
   const bValidated = ref<boolean>(false);
 
   function persistSignedIn(name: string): void {
+    const bWasValidated = bValidated.value;
     bSignedIn.value = true;
     bValidated.value = true;
     username.value = name;
     safeSetItem(SIGNED_IN_KEY, '1');
     safeRemoveItem(LEGACY_TOKEN_KEY);
+    if (!bWasValidated) {
+      // A sessions socket opened before sign-in was rejected; bring it back with the new cookie.
+      useWorkspacesStore().reconnectSessionSocket();
+    }
   }
 
   // -------------------------------------------------- Methods --------------------------------------------------

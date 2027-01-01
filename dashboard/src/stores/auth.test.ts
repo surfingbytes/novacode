@@ -80,3 +80,23 @@ describe('auth store logout', () => {
     expect(toasts.toasts).toEqual([]);
   });
 });
+
+describe('auth store sign-in', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    localStorage.clear();
+  });
+
+  it('re-arms the sessions socket once when the user signs in', () => {
+    const reconnect = vi.spyOn(useWorkspacesStore(), 'reconnectSessionSocket');
+    const auth = useAuthStore();
+
+    auth.setToken('ignored', 'alice');
+    expect(auth.bSignedIn).toBe(true);
+    expect(reconnect).toHaveBeenCalledTimes(1);
+
+    // already signed in (e.g. username change): the open socket is kept
+    auth.setToken('ignored', 'alice2');
+    expect(reconnect).toHaveBeenCalledTimes(1);
+  });
+});

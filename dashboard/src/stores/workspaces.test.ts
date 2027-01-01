@@ -27,6 +27,8 @@ vi.mock('@/lib/wsClient', () => ({
   createManagedSocket: vi.fn(() => ({
     send: vi.fn(),
     close: vi.fn(),
+    reset: vi.fn(),
+    connect: vi.fn(),
     bConnected: false
   }))
 }));
@@ -252,6 +254,32 @@ describe('workspaces store bootstrap', () => {
     expect(store.workspaces).toHaveLength(1);
     expect(store.allSessions).toHaveLength(1);
     expect(createManagedSocket).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconnectSessionSocket() re-arms a sessions socket that was rejected before sign-in', async () => {
+    vi.mocked(sessionsApi.listAll).mockResolvedValue({ data: [] } as never);
+    vi.mocked(createManagedSocket).mockClear();
+    const store = useWorkspacesStore();
+
+    // nothing to re-arm before the socket exists
+    store.reconnectSessionSocket();
+    expect(createManagedSocket).not.toHaveBeenCalled();
+
+    await store.ensureSessionsInitialized();
+    const socket = vi.mocked(createManagedSocket).mock.results[0]?.value as {
+      reset: ReturnType<typeof vi.fn>;
+      connect: ReturnType<typeof vi.fn>;
+      bConnected: boolean;
+    };
+
+    store.reconnectSessionSocket();
+    expect(socket.reset).toHaveBeenCalledTimes(1);
+    expect(socket.connect).toHaveBeenCalledTimes(1);
+
+    // a live socket is left alone
+    socket.bConnected = true;
+    store.reconnectSessionSocket();
+    expect(socket.reset).toHaveBeenCalledTimes(1);
   });
 
   it('keeps live session events that arrive while a list refresh is in flight', async () => {

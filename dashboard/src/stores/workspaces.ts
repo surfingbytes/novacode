@@ -538,6 +538,19 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     workspaces.value = workspaces.value.filter((workspace) => workspace.id !== id);
   };
 
+  /**
+   * Sign-in: a sessions socket opened before the cookie existed was rejected (4001) and stopped
+   * reconnecting. Re-arm it so live session events flow without a page reload; the server sends
+   * a fresh snapshot on open.
+   */
+  function reconnectSessionSocket(): void {
+    if (!sessionSocket || sessionSocket.bConnected) {
+      return;
+    }
+    sessionSocket.reset();
+    sessionSocket.connect();
+  }
+
   /** Logout: drop all user data and the sessions socket so the next login starts fresh and reconnects. */
   function reset(): void {
     for (const timer of listCacheTimers.values()) {
@@ -591,6 +604,7 @@ export const useWorkspacesStore = defineStore('workspaces', () => {
     ensureSessionsInitialized,
     reloadAfterReconnect,
     reloadIfLoadFailed,
+    reconnectSessionSocket,
     markSessionRead,
     upsertSession,
     removeSession,

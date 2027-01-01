@@ -10,6 +10,8 @@ on:
       - 'Dockerfile'
       - 'package.json'
       - 'package-lock.json'
+      - 'e2e/**'
+      - 'playwright.config.ts'
       - '.github/workflows/docker.yml'
   pull_request:
     paths:
@@ -19,6 +21,8 @@ on:
       - 'Dockerfile'
       - 'package.json'
       - 'package-lock.json'
+      - 'e2e/**'
+      - 'playwright.config.ts'
       - '.github/workflows/docker.yml'
 
 concurrency:
@@ -59,12 +63,46 @@ jobs:
       - name: Unused code (knip)
         run: npm run knip
 
+  # Playwright smoke test against a throwaway stack (Postgres container, API, Vite dev server);
+  # see e2e/global-setup.ts.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Smoke test
+        run: npm run test:e2e
+
+      - name: Upload traces and logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-results
+          path: |
+            e2e/.results/
+            e2e/.logs/
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Image build does not wait for quality. Pull requests skip it.
   # The immutable sha tag is pushed on the default branch; latest is applied
-  # only after quality passes.
+  # only after quality and e2e pass.
   # This is deliberate: the sha tag is pushed before quality finishes so a
-  # failed quality job still leaves a debuggable image. Only latest (job
-  # tag-latest) is gated on quality.
+  # failed quality or e2e job still leaves a debuggable image. Only latest (job
+  # tag-latest) is gated on quality and e2e.
   image:
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
     runs-on: ubuntu-latest
@@ -108,7 +146,7 @@ jobs:
           provenance: false
 
   tag-latest:
-    needs: [quality, image]
+    needs: [quality, e2e, image]
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch) && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
